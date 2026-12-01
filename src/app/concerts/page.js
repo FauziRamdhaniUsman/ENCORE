@@ -493,73 +493,93 @@ export default function ConcertPage() {
         </div>
 
         <div className="m-0 grid w-full grid-cols-3 gap-5 bg-transparent p-0 max-[900px]:grid-cols-2 max-[640px]:grid-cols-1 max-[640px]:gap-[18px]">
-          {sortedConcerts.map((concert) => (
-            <article
-              key={concert.id}
-              className="group w-full min-w-0 transition-[transform,filter] duration-[250ms] hover:-translate-y-1 hover:[filter:drop-shadow(0_10px_18px_rgba(139,92,246,0.25))]"
-            >
-              <div className="ticket-card flex h-full w-full flex-col overflow-hidden rounded-[13px] border border-[rgba(196,181,253,0.1)] bg-[rgba(13,10,27,0.94)] transition-[border-color] duration-[250ms] group-hover:border-[rgba(167,139,250,0.45)]">
-                <div className="relative h-[190px] w-full shrink-0 overflow-hidden bg-[#090714] max-[700px]:h-[230px]">
-                  <img
-                    src={concert.image || "/images/default-concert.jpg"}
-                    alt={concert.title}
-                    loading="lazy"
-                    className="block size-full object-cover object-center transition-transform duration-[400ms] group-hover:scale-[1.035]"
-                  />
+          {sortedConcerts.map((concert) => {
+            const concertStatus = getStatus(concert);
+            const isFinished = concertStatus === "Selesai";
 
-                  <span className="absolute top-[13px] left-[13px] rounded-[7px] bg-[rgba(13,10,27,0.94)] px-3 py-[7px] text-[11px] font-semibold text-[#c4b5fd]">
-                    {concert.category || "Konser"}
-                  </span>
-                </div>
+            return (
+              <article
+                key={concert.id}
+                className="group w-full min-w-0 transition-[transform,filter] duration-[250ms] hover:-translate-y-1 hover:[filter:drop-shadow(0_10px_18px_rgba(139,92,246,0.25))]"
+              >
+                <div className="ticket-card flex h-full w-full flex-col overflow-hidden rounded-[13px] border border-[rgba(196,181,253,0.1)] bg-[rgba(13,10,27,0.94)] transition-[border-color] duration-[250ms] group-hover:border-[rgba(167,139,250,0.45)]">
+                  <div className="relative h-[190px] w-full shrink-0 overflow-hidden bg-[#090714] max-[700px]:h-[230px]">
+                    <img
+                      src={concert.image || "/images/default-concert.jpg"}
+                      alt={concert.title}
+                      loading="lazy"
+                      className={`block size-full object-cover object-center transition-transform duration-[400ms] ${
+                        isFinished
+                          ? "grayscale-[40%] opacity-80"
+                          : "group-hover:scale-[1.035]"
+                      }`}
+                    />
 
-                <div className="flex min-w-0 flex-1 flex-col p-[17px]">
-                  <p className="mb-[9px] text-xs text-[#a78bfa]">
-                    {concert.date}
-                  </p>
-
-                  <h3 className="mb-[7px] text-base leading-[1.4] font-[750] text-white">
-                    {concert.title}
-                  </h3>
-
-                  <p className="mb-[9px] text-xs leading-[1.6] text-[#c3bbd2]">
-                    {concert.artist}
-                  </p>
-
-                  <p className="mb-[13px] text-xs text-[#a49bb5]">
-                    ⌖ {concert.location}
-                  </p>
-
-                  <div className="mt-3.5 flex flex-wrap gap-[7px]">
-                    {concert.genre && (
-                      <span className={tag}>{concert.genre}</span>
-                    )}
-
-                    <span className={tag}>{getStatus(concert)}</span>
-                  </div>
-                </div>
-
-                <div className="ticket-stub flex shrink-0 items-center justify-between gap-2.5 border-t-2 border-dashed border-[rgba(196,181,253,0.2)] px-[17px]">
-                  <div className="flex min-w-0 flex-col gap-[5px]">
-                    <span className="text-[10px] text-[#91889f]">
-                      Mulai dari
+                    <span className="absolute top-[13px] left-[13px] rounded-[7px] bg-[rgba(13,10,27,0.94)] px-3 py-[7px] text-[11px] font-semibold text-[#c4b5fd]">
+                      {concert.category || "Konser"}
                     </span>
-
-                    <strong className="text-[13px] leading-[1.4] font-bold text-white">
-                      {formatPrice(concert.price)}
-                    </strong>
                   </div>
 
-                  <Link
-                    href={`/concerts/${concert.id}`}
-                    aria-label={`Lihat detail ${concert.title}`}
-                    className="inline-flex min-h-[35px] shrink-0 items-center justify-center rounded-[7px] border border-[#6d3be8] bg-[#8b5cf6] px-[15px] text-[11px] font-[650] whitespace-nowrap text-white transition duration-[250ms] hover:bg-[#7042d4]"
-                  >
-                    Detail
-                  </Link>
+                  <div className="flex min-w-0 flex-1 flex-col p-[17px]">
+                    <p className="mb-[9px] text-xs text-[#a78bfa]">
+                      {concert.date}
+                    </p>
+
+                    <h3 className="mb-[7px] text-base leading-[1.4] font-[750] text-white">
+                      {concert.title}
+                    </h3>
+
+                    <p className="mb-[9px] text-xs leading-[1.6] text-[#c3bbd2]">
+                      {concert.artist}
+                    </p>
+
+                    <p className="mb-[13px] text-xs text-[#a49bb5]">
+                      ⌖ {concert.location}
+                    </p>
+
+                    <div className="mt-3.5 flex flex-wrap gap-[7px]">
+                      {concert.genre && (
+                        <span className={tag}>{concert.genre}</span>
+                      )}
+
+                      <span className={tag}>{concertStatus}</span>
+                    </div>
+                  </div>
+
+                  <div className="ticket-stub flex shrink-0 items-center justify-between gap-2.5 border-t-2 border-dashed border-[rgba(196,181,253,0.2)] px-[17px]">
+                    <div className="flex min-w-0 flex-col gap-[5px]">
+                      <span className="text-[10px] text-[#91889f]">
+                        Mulai dari
+                      </span>
+
+                      <strong className="text-[13px] leading-[1.4] font-bold text-white">
+                        {formatPrice(concert.price)}
+                      </strong>
+                    </div>
+
+                    {isFinished ? (
+                      <button
+                        type="button"
+                        disabled
+                        aria-label={`Konser ${concert.title} sudah selesai`}
+                        className="inline-flex min-h-[35px] shrink-0 cursor-not-allowed items-center justify-center rounded-[7px] border border-[rgba(167,139,250,0.18)] bg-[rgba(139,92,246,0.1)] px-[15px] text-[11px] font-[650] whitespace-nowrap text-[#91889f]"
+                      >
+                        Selesai
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/concerts/${concert.id}`}
+                        aria-label={`Lihat detail ${concert.title}`}
+                        className="inline-flex min-h-[35px] shrink-0 items-center justify-center rounded-[7px] border border-[#6d3be8] bg-[#8b5cf6] px-[15px] text-[11px] font-[650] whitespace-nowrap text-white transition duration-[250ms] hover:bg-[#7042d4]"
+                      >
+                        Detail
+                      </Link>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
 
         {loadError && !loadingEvents && (

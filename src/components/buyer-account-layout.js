@@ -11,23 +11,25 @@ const menus = [
   { label: "Profil", href: "/buyer/profile", icon: "♙" },
 ];
 
+// Liquid Glass utama (seperti kartu statistik di Admin Dashboard)
 const card =
-  "box-border rounded-[20px] border border-[#30223f] bg-[#151020]";
+  "box-border rounded-[22px] border border-[#a78bfa]/20 bg-[linear-gradient(145deg,rgba(49,33,82,0.42)_0%,rgba(20,14,36,0.68)_100%)] shadow-[0_12px_36px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl";
 
 const actionBtn =
-  "mt-2 flex min-h-[43px] w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] border-0 text-sm font-semibold transition";
+  "mt-2.5 flex min-h-[43px] w-full cursor-pointer items-center justify-center gap-2 rounded-[12px] border text-sm font-semibold backdrop-blur-md transition duration-200";
 
 const tabBase =
-  "inline-flex shrink-0 items-center gap-[9px] rounded-full border px-[17px] py-3 text-[13px] transition";
+  "inline-flex shrink-0 items-center gap-[9px] rounded-full border px-[18px] py-3 text-[13px] font-semibold backdrop-blur-md transition duration-200";
 
 const tabIdle =
-  "border-[#392b4b] bg-[#171020] text-[#c9bdd8] hover:border-[#9b63f5] hover:bg-[#352044]";
+  "border-white/10 bg-white/[0.04] text-[#c9bdd8] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[#a78bfa]/50 hover:bg-white/[0.09] hover:text-white";
 
 const tabActive =
-  "border-[#9b63f5] bg-[#7040c5] text-white";
+  "border-[#c4b5fd]/45 bg-[linear-gradient(135deg,rgba(139,92,246,0.65),rgba(109,40,217,0.45))] text-white shadow-[0_6px_22px_rgba(139,92,246,0.35),inset_0_1px_0_rgba(255,255,255,0.28)]";
 
+// Kartu kecil di dalam Ringkasan Akun
 const summaryCard =
-  "mt-3 flex flex-col gap-2.5 rounded-[15px] bg-[#20172e] p-[17px]";
+  "mt-3 flex flex-col gap-2.5 rounded-[16px] border border-white/10 bg-[linear-gradient(145deg,rgba(255,255,255,0.06)_0%,rgba(255,255,255,0.02)_100%)] p-[17px] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-md";
 
 export default function BuyerAccountLayout({ children }) {
   const pathname = usePathname();
@@ -113,12 +115,22 @@ export default function BuyerAccountLayout({ children }) {
   ).length;
 
   return (
-    <main className="box-border min-h-screen bg-[#090611] px-[5%] py-[65px] text-white max-[600px]:px-[15px] max-[600px]:py-[25px]">
+    <main className="relative isolate box-border min-h-screen overflow-x-clip bg-[#090611] px-[5%] py-[65px] text-white max-[600px]:px-[15px] max-[600px]:py-[25px]">
+      {/* AMBIENT GLOW DI BELAKANG KACA AGAR EFEK LIQUID GLASS TERLIHAT HIDUP */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-[12%] -z-10 h-[380px] w-[380px] rounded-full bg-[#7c3aed]/20 blur-[130px]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute right-[8%] bottom-[10%] -z-10 h-[420px] w-[420px] rounded-full bg-[#a855f7]/15 blur-[140px]"
+      />
+
       <div className="mx-auto grid max-w-[1450px] grid-cols-[348px_minmax(0,1fr)] items-start gap-7 max-[950px]:grid-cols-1">
         {/* SIDEBAR PROFIL */}
         <aside className="flex flex-col gap-[22px]">
           <section className={`${card} px-5 py-[30px] text-center`}>
-            <div className="mx-auto mb-4 grid size-[78px] place-items-center overflow-hidden rounded-full bg-[linear-gradient(135deg,#a66aff,#6334a0)] text-[28px] font-extrabold text-white">
+            <div className="mx-auto mb-4 grid size-[78px] place-items-center overflow-hidden rounded-full border border-white/25 bg-[linear-gradient(135deg,#a66aff,#6334a0)] text-[28px] font-extrabold text-white shadow-[0_8px_24px_rgba(139,92,246,0.4)]">
               {user.avatar ? (
                 <img
                   src={user.avatar}
@@ -134,13 +146,13 @@ export default function BuyerAccountLayout({ children }) {
               {user.name || "Buyer ENCORE"}
             </h2>
 
-            <p className="mb-6 text-[13px] text-[#b5a9c5] [overflow-wrap:anywhere]">
+            <p className="mb-6 text-[13px] text-[#c4bbd6] [overflow-wrap:anywhere]">
               {user.email}
             </p>
 
             <Link
               href="/buyer/profile"
-              className={`${actionBtn} bg-[#302044] text-[#d5b5ff] hover:bg-[#422b5b]`}
+              className={`${actionBtn} border-[#a78bfa]/25 bg-[linear-gradient(135deg,rgba(139,92,246,0.22),rgba(139,92,246,0.1))] text-[#e2ccff] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:border-[#c4b5fd]/50 hover:bg-[linear-gradient(135deg,rgba(139,92,246,0.35),rgba(139,92,246,0.2))] hover:text-white`}
             >
               ✎ Edit Profil
             </Link>
@@ -148,7 +160,7 @@ export default function BuyerAccountLayout({ children }) {
             <button
               type="button"
               onClick={handleLogout}
-              className={`${actionBtn} bg-[#3b1c2a] text-[#ff9caf] hover:bg-[#512536]`}
+              className={`${actionBtn} border-rose-400/20 bg-[linear-gradient(135deg,rgba(244,63,94,0.18),rgba(244,63,94,0.08))] text-[#ffa4b6] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-rose-400/45 hover:bg-[linear-gradient(135deg,rgba(244,63,94,0.28),rgba(244,63,94,0.15))] hover:text-white`}
             >
               ↪ Keluar
             </button>
@@ -156,32 +168,32 @@ export default function BuyerAccountLayout({ children }) {
 
           {/* RINGKASAN AKUN */}
           <section className={`${card} p-[22px]`}>
-            <h3 className="mb-[17px] text-[17px] font-bold">
+            <h3 className="mb-[17px] text-[17px] font-bold text-white">
               Ringkasan Akun
             </h3>
 
             <div className={summaryCard}>
               <div className="flex items-center justify-between">
-                <span className="text-[13px] text-[#b9abc9]">
+                <span className="text-[13px] text-[#c4bbd6]">
                   Total Pesanan
                 </span>
-                <span className="text-[#a98aff]">▦</span>
+                <span className="text-[#c4b5fd]">▦</span>
               </div>
 
-              <strong className="text-[23px] text-white">
+              <strong className="text-[23px] font-bold text-white">
                 {orders.length}
               </strong>
             </div>
 
             <div className={summaryCard}>
               <div className="flex items-center justify-between">
-                <span className="text-[13px] text-[#b9abc9]">
+                <span className="text-[13px] text-[#c4bbd6]">
                   Transaksi Berhasil
                 </span>
-                <span className="text-[#a98aff]">▣</span>
+                <span className="text-[#c4b5fd]">▣</span>
               </div>
 
-              <strong className="text-[23px] text-white">
+              <strong className="text-[23px] font-bold text-white">
                 {successfulOrders}
               </strong>
             </div>
@@ -207,7 +219,9 @@ export default function BuyerAccountLayout({ children }) {
           </nav>
 
           {/* KARTU KONTEN */}
-          <div className={`${card} min-h-[520px] p-[30px] max-[600px]:px-4 max-[600px]:py-[22px]`}>
+          <div
+            className={`${card} min-h-[520px] p-[30px] max-[600px]:px-4 max-[600px]:py-[22px]`}
+          >
             {children}
           </div>
         </section>

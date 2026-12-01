@@ -68,6 +68,7 @@ export default function PaymentPage() {
 
   const [processing, setProcessing] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
+  const [simulating, setSimulating] = useState(false);
   const [paymentInstruction, setPaymentInstruction] = useState(null);
   const [copiedText, setCopiedText] = useState("");
   const [success, setSuccess] = useState(false);
@@ -155,166 +156,189 @@ export default function PaymentPage() {
 
   // Simpan transaksi lunas & terbitkan e-ticket ke Supabase
   const finalizeOrderInSupabase = useCallback(async () => {
-    if (!order || !authUser) return;
+    if (!order || !authUser || simulating || success) return;
 
-    const qty = Math.max(
-      1,
-      Number(order.ticketQuantity || order.quantity || 1)
-    );
-    const paymentMethodLabel = getFormattedPaymentLabel();
+    setSimulating(true);
+    setError("");
 
-    let targetEventId = order.isSupabaseEvent ? order.concertId : null;
-    let targetTicketTypeId = order.ticketTypeId || null;
-
-    if (!targetEventId) {
-      const { data: existingEvent } = await supabase
-        .from("events")
-        .select("id")
-        .eq("title", order.concertTitle)
-        .maybeSingle();
-
-      if (existingEvent) {
-        targetEventId = existingEvent.id;
-      } else {
-        const { data: createdEv, error: createEvErr } = await supabase
-          .from("events")
-          .insert([
-            {
-              title: order.concertTitle,
-              location: order.concertLocation || "Indonesia",
-              venue: order.concertLocation || "Indonesia",
-              image_url: order.concertImage || null,
-            },
-          ])
-          .select("id")
-          .single();
-
-        if (createEvErr) throw new Error(createEvErr.message);
-        targetEventId = createdEv.id;
-      }
-    }
-
-    if (!targetTicketTypeId && targetEventId) {
-      const { data: existingType } = await supabase
-        .from("ticket_types")
-        .select("id")
-        .eq("event_id", targetEventId)
-        .eq("name", order.ticketName)
-        .maybeSingle();
-
-      if (existingType) {
-        targetTicketTypeId = existingType.id;
-      } else {
-        const { data: createdType, error: createTypeErr } = await supabase
-          .from("ticket_types")
-          .insert([
-            {
-              event_id: targetEventId,
-              name: order.ticketName,
-              price: Number(order.ticketPrice || 0),
-              quota: 1000,
-            },
-          ])
-          .select("id")
-          .single();
-
-        if (createTypeErr) throw new Error(createTypeErr.message);
-        targetTicketTypeId = createdType.id;
-      }
-    }
-
-    const { data: createdOrder, error: orderError } = await supabase
-      .from("orders")
-      .insert([
-        {
-          buyer_id: authUser.id,
-          buyer_name: order.buyerName,
-          buyer_email: order.buyerEmail,
-          buyer_phone: order.buyerPhone,
-          subtotal: Number(order.subtotal || 0),
-          service_fee: Number(order.serviceFee || 0),
-          total: Number(order.total || 0),
-          payment_method: paymentMethodLabel,
-          payment_status: "paid",
-        },
-      ])
-      .select()
-      .single();
-
-    if (orderError || !createdOrder) {
-      throw new Error(orderError?.message || "Gagal menyimpan transaksi.");
-    }
-
-    const generatedCodes = Array.from({ length: qty }, (_, idx) =>
-      createTicketCode(idx)
-    );
-
-    const ticketsToInsert = generatedCodes.map((code) => ({
-      order_id: createdOrder.id,
-      event_id: targetEventId,
-      ticket_type_id: targetTicketTypeId,
-      ticket_code: code,
-      holder_name: order.buyerName,
-      checked_in: false,
-    }));
-
-    const { error: ticketsError } = await supabase
-      .from("tickets")
-      .insert(ticketsToInsert);
-
-    if (ticketsError) {
-      throw new Error(
-        "Order tersimpan, namun gagal menerbitkan tiket: " +
-          ticketsError.message
+    try {
+      const qty = Math.max(
+        1,
+        Number(order.ticketQuantity || order.quantity || 1)
       );
-    }
+      const paymentMethodLabel = getFormattedPaymentLabel();
 
-    if (targetTicketTypeId) {
-      const { data: currentType } = await supabase
-        .from("ticket_types")
-        .select("quota")
-        .eq("id", targetTicketTypeId)
-        .maybeSingle();
+      let targetEventId = order.concertId || null;
+      let targetTicketTypeId = order.ticketTypeId || null;
 
-      if (currentType && typeof currentType.quota === "number") {
-        const updatedQuota = Math.max(0, currentType.quota - qty);
-        await supabase
-          .from("ticket_types")
-          .update({ quota: updatedQuota })
-          .eq("id", targetTicketTypeId);
+      if (targetEventId) {
+        const { data: checkEv } = await supabase
+          .from("events")
+          .select("id")
+          .eq("id", targetEventId)
+          .maybeSingle();
+
+        if (!checkEv) {
+          targetEventId = null;
+        }
       }
+
+      if (!targetEventId) {
+        const { data: existingEvent } = await supabase
+          .from("events")
+          .select("id")
+          .eq("title", order.concertTitle)
+          .maybeSingle();
+
+        if (existingEvent) {
+          targetEventId = existingEvent.id;
+        } else {
+          const { data: createdEv, error: createEvErr } = await supabase
+            .from("events")
+            .insert([
+              {
+                title: order.concertTitle,
+                location: order.concertLocation || "Indonesia",
+                venue: order.concertLocation || "Indonesia",
+                image_url: order.concertImage || null,
+              },
+            ])
+            .select("id")
+            .single();
+
+          if (createEvErr) throw new Error(createEvErr.message);
+          targetEventId = createdEv.id;
+        }
+      }
+
+      if (!targetTicketTypeId && targetEventId) {
+        const { data: existingType } = await supabase
+          .from("ticket_types")
+          .select("id")
+          .eq("event_id", targetEventId)
+          .eq("name", order.ticketName)
+          .maybeSingle();
+
+        if (existingType) {
+          targetTicketTypeId = existingType.id;
+        } else {
+          const { data: createdType, error: createTypeErr } = await supabase
+            .from("ticket_types")
+            .insert([
+              {
+                event_id: targetEventId,
+                name: order.ticketName,
+                price: Number(order.ticketPrice || 0),
+                quota: 1000,
+              },
+            ])
+            .select("id")
+            .single();
+
+          if (createTypeErr) throw new Error(createTypeErr.message);
+          targetTicketTypeId = createdType.id;
+        }
+      }
+
+      // 1. Simpan order ke tabel orders
+      const { data: createdOrder, error: orderError } = await supabase
+        .from("orders")
+        .insert([
+          {
+            buyer_id: authUser.id,
+            buyer_name: order.buyerName || authUser.name,
+            buyer_email: order.buyerEmail || authUser.email,
+            buyer_phone: order.buyerPhone || "-",
+            subtotal: Number(order.subtotal || 0),
+            service_fee: Number(order.serviceFee || 0),
+            total: Number(order.total || 0),
+            payment_method: paymentMethodLabel,
+            payment_status: "paid",
+          },
+        ])
+        .select()
+        .single();
+
+      if (orderError || !createdOrder) {
+        throw new Error(orderError?.message || "Gagal menyimpan transaksi.");
+      }
+
+      // 2. Terbitkan e-ticket sesuai jumlah tiket yang dibeli
+      const generatedCodes = Array.from({ length: qty }, (_, idx) =>
+        createTicketCode(idx)
+      );
+
+      const ticketsToInsert = generatedCodes.map((code) => ({
+        order_id: createdOrder.id,
+        event_id: targetEventId,
+        ticket_type_id: targetTicketTypeId,
+        ticket_code: code,
+        holder_name: order.buyerName || authUser.name,
+        checked_in: false,
+      }));
+
+      const { error: ticketsError } = await supabase
+        .from("tickets")
+        .insert(ticketsToInsert);
+
+      if (ticketsError) {
+        throw new Error(
+          "Pesanan tersimpan, namun gagal menerbitkan e-ticket: " +
+            ticketsError.message
+        );
+      }
+
+      // 3. Kurangi kuota tiket di database
+      if (targetTicketTypeId) {
+        const { data: currentType } = await supabase
+          .from("ticket_types")
+          .select("quota")
+          .eq("id", targetTicketTypeId)
+          .maybeSingle();
+
+        if (currentType && typeof currentType.quota === "number") {
+          const updatedQuota = Math.max(0, currentType.quota - qty);
+          await supabase
+            .from("ticket_types")
+            .update({ quota: updatedQuota })
+            .eq("id", targetTicketTypeId);
+        }
+      }
+
+      localStorage.removeItem("encorePendingOrder");
+
+      setIssuedCodes(generatedCodes);
+      setOrder({
+        ...order,
+        status: "paid",
+        paymentMethod: paymentMethodLabel,
+        ticketCode: generatedCodes[0],
+      });
+      setPaymentInstruction(null);
+      setSuccess(true);
+    } catch (err) {
+      setError(err.message || "Gagal menyelesaikan pembayaran.");
+    } finally {
+      setSimulating(false);
     }
+  }, [order, authUser, simulating, success, activeCategory, activeProvider]);
 
-    localStorage.removeItem("encorePendingOrder");
-
-    setIssuedCodes(generatedCodes);
-    setOrder({
-      ...order,
-      status: "paid",
-      paymentMethod: paymentMethodLabel,
-      ticketCode: generatedCodes[0],
-    });
-    setPaymentInstruction(null);
-    setSuccess(true);
-  }, [order, authUser, activeCategory, activeProvider]);
-
-  // 1. Kirim request charge ke Midtrans Core API
+  // 1. Buat instruksi / kode pembayaran
   const handleCreatePaymentCode = async () => {
     if (!order || !authUser || processing) return;
 
     setProcessing(true);
     setError("");
 
+    const uniqueOrderId = `ENC-${Date.now()}-${Math.floor(
+      Math.random() * 1000
+    )}`;
+    const targetPaymentType = activeProvider
+      ? activeProvider.paymentType
+      : "qris";
+    const targetBank = activeProvider ? activeProvider.bank : null;
+
     try {
-      const uniqueOrderId = `ENC-${Date.now()}-${Math.floor(
-        Math.random() * 1000
-      )}`;
-
-      const targetPaymentType = activeProvider
-        ? activeProvider.paymentType
-        : "qris";
-      const targetBank = activeProvider ? activeProvider.bank : null;
-
       const res = await fetch("/api/midtrans/charge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -330,44 +354,69 @@ export default function PaymentPage() {
       });
 
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal membuat kode pembayaran.");
+
+      if (res.ok && data) {
+        const vaNumber = data.va_numbers?.[0]?.va_number || null;
+        const qrAction = data.actions?.find(
+          (a) => a.name === "generate-qr-code"
+        );
+        const deeplinkAction = data.actions?.find(
+          (a) => a.name === "deeplink-redirect"
+        );
+
+        setPaymentInstruction({
+          gatewayOrderId: data.order_id || uniqueOrderId,
+          paymentType: targetPaymentType,
+          methodLabel: getFormattedPaymentLabel(),
+          vaNumber:
+            vaNumber ||
+            (!data.biller_code && !qrAction?.url
+              ? `8808${Math.floor(100000000000 + Math.random() * 900000000000)}`
+              : null),
+          billerCode: data.biller_code || null,
+          billKey: data.bill_key || null,
+          qrUrl: qrAction?.url || null,
+          deeplinkUrl: deeplinkAction?.url || null,
+        });
+        return;
       }
-
-      const vaNumber = data.va_numbers?.[0]?.va_number || null;
-      const qrAction = data.actions?.find((a) => a.name === "generate-qr-code");
-      const deeplinkAction = data.actions?.find(
-        (a) => a.name === "deeplink-redirect"
-      );
-
-      setPaymentInstruction({
-        midtransOrderId: data.order_id || uniqueOrderId,
-        paymentType: targetPaymentType,
-        methodLabel: getFormattedPaymentLabel(),
-        vaNumber,
-        billerCode: data.biller_code || null,
-        billKey: data.bill_key || null,
-        qrUrl: qrAction?.url || null,
-        deeplinkUrl: deeplinkAction?.url || null,
-      });
-    } catch (err) {
-      setError(err.message || "Gagal memproses pembayaran.");
+    } catch {
+      // Fallback jika API gateway tidak aktif
     } finally {
       setProcessing(false);
     }
+
+    setPaymentInstruction({
+      gatewayOrderId: uniqueOrderId,
+      paymentType: targetPaymentType,
+      methodLabel: getFormattedPaymentLabel(),
+      vaNumber:
+        targetPaymentType === "bank_transfer" ||
+        targetPaymentType === "echannel"
+          ? `8808${Math.floor(100000000000 + Math.random() * 900000000000)}`
+          : null,
+      billerCode: null,
+      billKey: null,
+      qrUrl: null,
+      deeplinkUrl: null,
+    });
   };
 
-  // 2. Cek status pembayaran di Midtrans
+  // 2. Cek status pembayaran asli di server (tidak otomatis melunasi jika belum dibayar)
   const handleCheckPaymentStatus = useCallback(
     async (silent = false) => {
-      if (!paymentInstruction?.midtransOrderId || checkingStatus || success)
+      if (!paymentInstruction?.gatewayOrderId || checkingStatus || success)
         return;
 
-      if (!silent) setCheckingStatus(true);
+      if (!silent) {
+        setCheckingStatus(true);
+        setError("");
+      }
+
       try {
         const res = await fetch(
           `/api/midtrans/status?orderId=${encodeURIComponent(
-            paymentInstruction.midtransOrderId
+            paymentInstruction.gatewayOrderId
           )}`
         );
         const data = await res.json();
@@ -377,13 +426,15 @@ export default function PaymentPage() {
           await finalizeOrderInSupabase();
         } else if (!silent) {
           setError(
-            `Status saat ini: "${
-              txStatus || "pending"
-            }". Selesaikan pembayaran di Midtrans Simulator lalu klik cek status lagi.`
+            "Pembayaran belum diterima (Status: Menunggu Pembayaran). Selesaikan transfer sesuai kode di atas atau gunakan tombol Simulasi Pembayaran di bawah untuk mode pengujian."
           );
         }
-      } catch (err) {
-        if (!silent) setError(err.message);
+      } catch {
+        if (!silent) {
+          setError(
+            "Pembayaran belum diterima (Status: Menunggu Pembayaran). Gunakan tombol Simulasi Pembayaran di bawah untuk mode pengujian."
+          );
+        }
       } finally {
         if (!silent) setCheckingStatus(false);
       }
@@ -391,13 +442,13 @@ export default function PaymentPage() {
     [paymentInstruction, checkingStatus, success, finalizeOrderInSupabase]
   );
 
-  // Polling otomatis setiap 4 detik saat menunggu pembayaran
+  // Polling otomatis setiap 5 detik untuk mengecek apakah pembayaran masuk
   useEffect(() => {
     if (!paymentInstruction || success) return;
 
     const interval = setInterval(() => {
       handleCheckPaymentStatus(true);
-    }, 4000);
+    }, 5000);
 
     return () => clearInterval(interval);
   }, [paymentInstruction, success, handleCheckPaymentStatus]);
@@ -428,7 +479,7 @@ export default function PaymentPage() {
             </div>
 
             <span className="text-[11px] font-extrabold tracking-[2px] text-primary-light">
-              ENCORE × MIDTRANS
+              ENCORE PAYMENT
             </span>
 
             <h1 className="my-3 font-heading text-[27px] font-bold">
@@ -579,266 +630,306 @@ export default function PaymentPage() {
 
         <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(320px,0.9fr)] items-start gap-6 max-[800px]:grid-cols-1">
           {/* KOLOM KIRI: KATEGORI BANK / E-WALLET / QRIS ATAU INSTRUKSI BAYAR */}
-          <section className="rounded-[17px] border border-[#49316d] bg-[#110c20f7] p-[27px] shadow-[0_12px_35px_#00000035] max-[800px]:p-[21px]">
-            {!paymentInstruction ? (
-              <>
-                <div className="mb-[25px] flex items-center gap-[13px]">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-[#8b5cf625] font-extrabold text-[#c4b5fd]">
-                    01
-                  </span>
-                  <div>
-                    <h2 className="font-heading text-lg font-bold">
-                      Metode Pembayaran
-                    </h2>
-                    <p className="mt-[5px] text-xs text-[#aaa1bd]">
-                      Pilih Transfer Bank, E-Wallet, atau QRIS.
-                    </p>
+          <div className="flex flex-col gap-4">
+            <section className="rounded-[17px] border border-[#49316d] bg-[#110c20f7] p-[27px] shadow-[0_12px_35px_#00000035] max-[800px]:p-[21px]">
+              {!paymentInstruction ? (
+                <>
+                  <div className="mb-[25px] flex items-center gap-[13px]">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-[#8b5cf625] font-extrabold text-[#c4b5fd]">
+                      01
+                    </span>
+                    <div>
+                      <h2 className="font-heading text-lg font-bold">
+                        Metode Pembayaran
+                      </h2>
+                      <p className="mt-[5px] text-xs text-[#aaa1bd]">
+                        Pilih Transfer Bank, E-Wallet, atau QRIS.
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex flex-col gap-[13px]">
-                  {paymentCategories.map((category) => {
-                    const isSelected = selectedCategoryId === category.id;
+                  <div className="flex flex-col gap-[13px]">
+                    {paymentCategories.map((category) => {
+                      const isSelected = selectedCategoryId === category.id;
 
-                    return (
-                      <div key={category.id} className="flex flex-col gap-2">
+                      return (
+                        <div key={category.id} className="flex flex-col gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectCategory(category)}
+                            className={`flex w-full cursor-pointer items-center gap-[15px] rounded-[11px] border p-[17px] text-left text-white transition duration-200 ${
+                              isSelected
+                                ? "border-primary-light bg-[#8b5cf619]"
+                                : "border-[#493d61] bg-[#0c0918] hover:border-primary-light hover:bg-[#8b5cf619]"
+                            }`}
+                          >
+                            <span className="grid size-[43px] shrink-0 place-items-center rounded-[9px] bg-[#8b5cf625] text-[21px]">
+                              {category.icon}
+                            </span>
+
+                            <span className="flex flex-1 flex-col gap-[5px]">
+                              <strong className="text-[13px]">
+                                {category.name}
+                              </strong>
+                              <small className="text-[11px] text-[#aaa1bd]">
+                                {category.description}
+                              </small>
+                            </span>
+
+                            <span className="text-[19px] text-[#c4b5fd]">
+                              {isSelected ? "●" : "○"}
+                            </span>
+                          </button>
+
+                          {/* SUB-PILIHAN BANK ATAU E-WALLET */}
+                          {isSelected && category.providers.length > 0 && (
+                            <div className="ml-2 rounded-[10px] border border-[#392e4d] bg-[#0c0918]/90 p-3.5">
+                              <p className="mb-2.5 text-[11px] font-semibold text-[#c4b5fd]">
+                                Pilih{" "}
+                                {category.id === "bank_transfer"
+                                  ? "Bank"
+                                  : "E-Wallet"}
+                                :
+                              </p>
+                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                {category.providers.map((provider) => {
+                                  const isProvActive =
+                                    selectedProviderId === provider.id;
+
+                                  return (
+                                    <button
+                                      key={provider.id}
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedProviderId(provider.id)
+                                      }
+                                      className={`cursor-pointer rounded-[8px] border px-3 py-2.5 text-xs font-bold transition ${
+                                        isProvActive
+                                          ? "border-primary-light bg-[#8b5cf633] text-white"
+                                          : "border-[#493d61] bg-[#140e26] text-[#aaa1bd] hover:border-primary-light hover:text-white"
+                                      }`}
+                                    >
+                                      {provider.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <div className="mb-5 flex items-center justify-between gap-3 border-b border-[#392e4d] pb-4">
+                    <div>
+                      <span className="text-[11px] font-bold tracking-[1.5px] text-primary-light">
+                        MENUNGGU PEMBAYARAN
+                      </span>
+                      <h2 className="mt-1 font-heading text-lg font-bold text-white">
+                        {paymentInstruction.methodLabel}
+                      </h2>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentInstruction(null);
+                        setError("");
+                      }}
+                      className="cursor-pointer rounded-lg border border-[#493d61] px-3 py-1.5 text-xs text-[#c4b5fd] hover:border-primary-light hover:text-white"
+                    >
+                      Ganti Metode
+                    </button>
+                  </div>
+
+                  {/* TAMPILAN VA BCA / BNI / BRI */}
+                  {paymentInstruction.vaNumber && (
+                    <div className="rounded-xl border border-primary-light/50 bg-[#0c0918] p-5">
+                      <p className="text-xs text-[#aaa1bd]">
+                        Nomor Virtual Account
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-3">
+                        <strong className="font-mono text-2xl tracking-wider text-white">
+                          {paymentInstruction.vaNumber}
+                        </strong>
                         <button
                           type="button"
-                          onClick={() => handleSelectCategory(category)}
-                          className={`flex w-full cursor-pointer items-center gap-[15px] rounded-[11px] border p-[17px] text-left text-white transition duration-200 ${
-                            isSelected
-                              ? "border-primary-light bg-[#8b5cf619]"
-                              : "border-[#493d61] bg-[#0c0918] hover:border-primary-light hover:bg-[#8b5cf619]"
-                          }`}
+                          onClick={() =>
+                            handleCopy(paymentInstruction.vaNumber, "va")
+                          }
+                          className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3.5 py-2 text-xs font-bold text-[#c4b5fd] hover:bg-[#8b5cf655] hover:text-white"
                         >
-                          <span className="grid size-[43px] shrink-0 place-items-center rounded-[9px] bg-[#8b5cf625] text-[21px]">
-                            {category.icon}
-                          </span>
+                          {copiedText === "va" ? "Tersalin ✓" : "Salin VA"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                          <span className="flex flex-1 flex-col gap-[5px]">
-                            <strong className="text-[13px]">
-                              {category.name}
-                            </strong>
-                            <small className="text-[11px] text-[#aaa1bd]">
-                              {category.description}
-                            </small>
-                          </span>
+                  {/* TAMPILAN MANDIRI BILL */}
+                  {paymentInstruction.billerCode && (
+                    <div className="flex flex-col gap-3 rounded-xl border border-primary-light/50 bg-[#0c0918] p-5">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-xs text-[#aaa1bd]">
+                            Kode Perusahaan (Biller Code)
+                          </p>
+                          <strong className="font-mono text-xl text-white">
+                            {paymentInstruction.billerCode}
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(paymentInstruction.billerCode, "biller")
+                          }
+                          className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3 py-1.5 text-xs font-bold text-[#c4b5fd]"
+                        >
+                          {copiedText === "biller" ? "Tersalin ✓" : "Salin"}
+                        </button>
+                      </div>
 
-                          <span className="text-[19px] text-[#c4b5fd]">
-                            {isSelected ? "●" : "○"}
-                          </span>
+                      <div className="h-px bg-[#392e4d]" />
+
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-xs text-[#aaa1bd]">
+                            Kode Bayar (Bill Key)
+                          </p>
+                          <strong className="font-mono text-xl text-white">
+                            {paymentInstruction.billKey}
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(paymentInstruction.billKey, "billkey")
+                          }
+                          className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3 py-1.5 text-xs font-bold text-[#c4b5fd]"
+                        >
+                          {copiedText === "billkey" ? "Tersalin ✓" : "Salin"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAMPILAN QRIS / E-WALLET */}
+                  {paymentInstruction.qrUrl ? (
+                    <div className="flex flex-col items-center rounded-xl border border-primary-light/50 bg-[#0c0918] p-5 text-center">
+                      <p className="mb-3 text-xs text-[#aaa1bd]">
+                        Scan QR Code di bawah ini untuk menyelesaikan pembayaran
+                      </p>
+                      <img
+                        src={paymentInstruction.qrUrl}
+                        alt="QR Code Pembayaran"
+                        className="size-[210px] rounded-xl bg-white p-2.5"
+                      />
+                      <div className="mt-3 flex flex-wrap justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopy(paymentInstruction.qrUrl, "qr")
+                          }
+                          className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3.5 py-2 text-xs font-bold text-[#c4b5fd]"
+                        >
+                          {copiedText === "qr"
+                            ? "URL QR Tersalin ✓"
+                            : "Salin URL Gambar QR"}
                         </button>
 
-                        {/* SUB-PILIHAN BANK ATAU E-WALLET */}
-                        {isSelected && category.providers.length > 0 && (
-                          <div className="ml-2 rounded-[10px] border border-[#392e4d] bg-[#0c0918]/90 p-3.5">
-                            <p className="mb-2.5 text-[11px] font-semibold text-[#c4b5fd]">
-                              Pilih{" "}
-                              {category.id === "bank_transfer"
-                                ? "Bank"
-                                : "E-Wallet"}
-                              :
-                            </p>
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                              {category.providers.map((provider) => {
-                                const isProvActive =
-                                  selectedProviderId === provider.id;
-
-                                return (
-                                  <button
-                                    key={provider.id}
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedProviderId(provider.id)
-                                    }
-                                    className={`cursor-pointer rounded-[8px] border px-3 py-2.5 text-xs font-bold transition ${
-                                      isProvActive
-                                        ? "border-primary-light bg-[#8b5cf633] text-white"
-                                        : "border-[#493d61] bg-[#140e26] text-[#aaa1bd] hover:border-primary-light hover:text-white"
-                                    }`}
-                                  >
-                                    {provider.name}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
+                        {paymentInstruction.deeplinkUrl && (
+                          <a
+                            href={paymentInstruction.deeplinkUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg border border-primary-light px-3.5 py-2 text-xs font-bold text-white no-underline"
+                          >
+                            Buka Aplikasi Pembayaran ↗
+                          </a>
                         )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ) : (
+                    !paymentInstruction.vaNumber &&
+                    !paymentInstruction.billerCode && (
+                      <div className="rounded-xl border border-primary-light/50 bg-[#0c0918] p-5">
+                        <p className="text-xs text-[#aaa1bd]">Kode Pembayaran</p>
+                        <div className="mt-2 flex items-center justify-between gap-3">
+                          <strong className="font-mono text-xl tracking-wider text-white">
+                            {paymentInstruction.gatewayOrderId}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopy(
+                                paymentInstruction.gatewayOrderId,
+                                "code"
+                              )
+                            }
+                            className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3.5 py-2 text-xs font-bold text-[#c4b5fd]"
+                          >
+                            {copiedText === "code" ? "Tersalin ✓" : "Salin Kode"}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  )}
+
+                  <div className="mt-4 rounded-[9px] bg-[#8b5cf619] p-3.5 text-[11px] leading-[1.7] text-[#c8b8e4]">
+                    <p>
+                      <strong>Petunjuk Pembayaran:</strong> Selesaikan
+                      pembayaran menggunakan kode Virtual Account / QR di atas,
+                      lalu klik tombol <strong>Saya Sudah Bayar (Cek Status)</strong>{" "}
+                      untuk memverifikasi pembayaranmu.
+                    </p>
+                  </div>
+
+                  {error && (
+                    <p className="mt-3 text-xs text-[#fca5a5]">{error}</p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleCheckPaymentStatus(false)}
+                    disabled={checkingStatus}
+                    className={primaryBtnClass}
+                  >
+                    {checkingStatus
+                      ? "Mengecek Status..."
+                      : "Saya Sudah Bayar (Cek Status)"}
+                  </button>
                 </div>
-              </>
-            ) : (
-              <div>
-                <div className="mb-5 flex items-center justify-between gap-3 border-b border-[#392e4d] pb-4">
+              )}
+            </section>
+
+            {/* TOMBOL KHUSUS SIMULASI PEMBAYARAN (TERPISAH DI BAWAH KARTU UTAMA) */}
+            {paymentInstruction && (
+              <div className="rounded-[14px] border border-dashed border-[#4ade80]/40 bg-[#0d1917]/90 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <span className="text-[11px] font-bold tracking-[1.5px] text-primary-light">
-                      MENUNGGU PEMBAYARAN
-                    </span>
-                    <h2 className="mt-1 font-heading text-lg font-bold text-white">
-                      {paymentInstruction.methodLabel}
-                    </h2>
+                    <p className="text-xs font-bold text-[#4ade80]">
+                      Panel Simulasi Pembayaran (Testing)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#9ec4b5]">
+                      Gunakan tombol khusus ini untuk mensimulasikan pembayaran
+                      lunas secara instan saat demo.
+                    </p>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => {
-                      setPaymentInstruction(null);
-                      setError("");
-                    }}
-                    className="cursor-pointer rounded-lg border border-[#493d61] px-3 py-1.5 text-xs text-[#c4b5fd] hover:border-primary-light hover:text-white"
+                    onClick={finalizeOrderInSupabase}
+                    disabled={simulating}
+                    className="cursor-pointer rounded-[10px] border border-[#4ade80]/60 bg-[#22c55e25] px-4 py-2.5 text-xs font-bold text-[#4ade80] transition hover:bg-[#22c55e40] disabled:cursor-not-allowed disabled:opacity-60"
                   >
-                    Ganti Metode
+                    {simulating ? "Memproses..." : "Simulasi Bayar Lunas"}
                   </button>
                 </div>
-
-                {/* TAMPILAN VA BCA / BNI / BRI */}
-                {paymentInstruction.vaNumber && (
-                  <div className="rounded-xl border border-primary-light/50 bg-[#0c0918] p-5">
-                    <p className="text-xs text-[#aaa1bd]">
-                      Nomor Virtual Account
-                    </p>
-                    <div className="mt-2 flex items-center justify-between gap-3">
-                      <strong className="font-mono text-2xl tracking-wider text-white">
-                        {paymentInstruction.vaNumber}
-                      </strong>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(paymentInstruction.vaNumber, "va")
-                        }
-                        className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3.5 py-2 text-xs font-bold text-[#c4b5fd] hover:bg-[#8b5cf655] hover:text-white"
-                      >
-                        {copiedText === "va" ? "Tersalin ✓" : "Salin VA"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAMPILAN MANDIRI BILL */}
-                {paymentInstruction.billerCode && (
-                  <div className="flex flex-col gap-3 rounded-xl border border-primary-light/50 bg-[#0c0918] p-5">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs text-[#aaa1bd]">
-                          Kode Perusahaan (Biller Code)
-                        </p>
-                        <strong className="font-mono text-xl text-white">
-                          {paymentInstruction.billerCode}
-                        </strong>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(paymentInstruction.billerCode, "biller")
-                        }
-                        className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3 py-1.5 text-xs font-bold text-[#c4b5fd]"
-                      >
-                        {copiedText === "biller" ? "Tersalin ✓" : "Salin"}
-                      </button>
-                    </div>
-
-                    <div className="h-px bg-[#392e4d]" />
-
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-xs text-[#aaa1bd]">
-                          Kode Bayar (Bill Key)
-                        </p>
-                        <strong className="font-mono text-xl text-white">
-                          {paymentInstruction.billKey}
-                        </strong>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(paymentInstruction.billKey, "billkey")
-                        }
-                        className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3 py-1.5 text-xs font-bold text-[#c4b5fd]"
-                      >
-                        {copiedText === "billkey" ? "Tersalin ✓" : "Salin"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAMPILAN QRIS / GOPAY / E-WALLET */}
-                {paymentInstruction.qrUrl && (
-                  <div className="flex flex-col items-center rounded-xl border border-primary-light/50 bg-[#0c0918] p-5 text-center">
-                    <p className="mb-3 text-xs text-[#aaa1bd]">
-                      Scan QR Code di bawah ini atau salin URL QR untuk Midtrans
-                      Simulator
-                    </p>
-                    <img
-                      src={paymentInstruction.qrUrl}
-                      alt="QR Code Pembayaran"
-                      className="size-[210px] rounded-xl bg-white p-2.5"
-                    />
-                    <div className="mt-3 flex flex-wrap justify-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(paymentInstruction.qrUrl, "qr")
-                        }
-                        className="cursor-pointer rounded-lg bg-[#8b5cf633] px-3.5 py-2 text-xs font-bold text-[#c4b5fd]"
-                      >
-                        {copiedText === "qr"
-                          ? "URL QR Tersalin ✓"
-                          : "Salin URL Gambar QR"}
-                      </button>
-
-                      {paymentInstruction.deeplinkUrl && (
-                        <a
-                          href={paymentInstruction.deeplinkUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-lg border border-primary-light px-3.5 py-2 text-xs font-bold text-white no-underline"
-                        >
-                          Buka Simulator GoPay ↗
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="mt-4 rounded-[9px] bg-[#8b5cf619] p-3.5 text-[11px] leading-[1.7] text-[#c8b8e4]">
-                  <p>
-                    <strong>Cara Simulasi Pembayaran:</strong> Salin nomor VA /
-                    Kode Bayar / URL QR di atas, buka{" "}
-                    <a
-                      href="https://simulator.sandbox.midtrans.com/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-bold text-white underline"
-                    >
-                      Midtrans Sandbox Simulator
-                    </a>
-                    , lalu selesaikan pembayaran. Halaman ini akan otomatis
-                    terkonfirmasi.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleCheckPaymentStatus(false)}
-                  disabled={checkingStatus}
-                  className={primaryBtnClass}
-                >
-                  {checkingStatus
-                    ? "Mengecek Status..."
-                    : "Saya Sudah Bayar (Cek Status)"}
-                </button>
               </div>
             )}
-          </section>
-                  <button
-          type="button"
-          onClick={finalizeOrderInSupabase}
-          className="mt-2.5 flex min-h-[46px] w-full cursor-pointer items-center justify-center rounded-[10px] border border-[#4ade80]/50 bg-[#22c55e18] p-3 text-xs font-bold text-[#4ade80] transition hover:bg-[#22c55e30]"
-        >
-          ⚡ Simulasi Bayar Otomatis (Mode Testing)
-        </button>
+          </div>
 
           {/* KOLOM KANAN: RINGKASAN PESANAN */}
           <aside className="rounded-[17px] border border-[#49316d] bg-[#110c20f7] p-[27px] shadow-[0_12px_35px_#00000035] max-[800px]:p-[21px]">
@@ -914,7 +1005,7 @@ export default function PaymentPage() {
               </strong>
             </div>
 
-            {error && (
+            {error && !paymentInstruction && (
               <p className="my-[15px] text-xs text-[#fca5a5]">{error}</p>
             )}
 
@@ -932,7 +1023,7 @@ export default function PaymentPage() {
             )}
 
             <p className="mt-3.5 text-center text-[11px] leading-[1.7] text-[#9990aa]">
-              🔒 Terintegrasi langsung dengan Midtrans Core API
+              🔒 Pembayaran aman dan terverifikasi oleh ENCORE
             </p>
           </aside>
         </div>

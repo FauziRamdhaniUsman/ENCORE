@@ -58,37 +58,66 @@ export default function RegisterPage() {
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: normalizedEmail,
         password,
+        options: {
+          data: {
+            name: name.trim(),
+            role,
+          },
+        },
       });
 
       if (authError) {
-        if (authError.message.toLowerCase().includes("already registered")) {
-          setError("Email sudah terdaftar. Silakan login.");
+        const msg = authError.message.toLowerCase();
+        if (
+          msg.includes("already registered") ||
+          msg.includes("user already exists")
+        ) {
+          setError("Email sudah terdaftar. Silakan masuk menggunakan akun yang ada.");
         } else {
-          setError(authError.message);
+          setError("Pendaftaran gagal: " + authError.message);
         }
         return;
       }
 
-      if (!authData?.user) {
+      // Deteksi email duplikat saat Supabase Auth mengembalikan identities kosong
+      if (
+        authData?.user &&
+        Array.isArray(authData.user.identities) &&
+        authData.user.identities.length === 0
+      ) {
+        setError("Email sudah terdaftar. Silakan masuk menggunakan akun yang ada.");
+        return;
+      }
+
+      if (!authData?.user?.id) {
         setError("Pendaftaran gagal. Silakan coba kembali.");
         return;
       }
 
       // 2. Simpan detail role & profil ke tabel 'profiles'
-      const { error: profileError } = await supabase.from("profiles").insert([
-        {
-          id: authData.user.id,
-          name: name.trim(),
-          email: normalizedEmail,
-          role,
-          organization: role === "organizer" ? organization.trim() : null,
-          status: role === "buyer" ? "active" : "pending",
-        },
-      ]);
+      const { error: profileError } = await supabase.from("profiles").upsert(
+        [
+          {
+            id: authData.user.id,
+            name: name.trim(),
+            email: normalizedEmail,
+            role,
+            organization: role === "organizer" ? organization.trim() : null,
+            status: role === "buyer" ? "active" : "pending",
+          },
+        ],
+        { onConflict: "id" }
+      );
 
       if (profileError) {
         console.error("Profile insert error:", profileError);
-        setError("Akun dibuat, namun gagal menyimpan profil: " + profileError.message);
+        if (profileError.message.includes("profiles_id_fkey")) {
+          setError(
+            "Email sudah terdaftar atau menunggu konfirmasi email. Silakan gunakan email lain atau langsung masuk."
+          );
+        } else {
+          setError("Gagal menyimpan data profil. Silakan coba kembali.");
+        }
         return;
       }
 
@@ -292,4 +321,4 @@ export default function RegisterPage() {
       <p className={auth.footer}>© 2026 ENCORE. All rights reserved.</p>
     </main>
   );
-} 
+}

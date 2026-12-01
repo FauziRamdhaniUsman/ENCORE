@@ -2,18 +2,30 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "../../../lib/supabase";
 
 const inputClass =
-  "mt-2 block w-full rounded-lg border border-[#493c60] bg-[#100b1c] p-3 text-white outline-none focus:border-primary-light";
+  "mt-2 block w-full rounded-xl border border-[#39274b] bg-[#120b1f] p-3.5 text-[14px] text-white outline-none transition placeholder:text-[#b9a9d0]/60 focus:border-[#a766e8]";
 
-const buttonClass =
-  "mt-5 cursor-pointer rounded-lg border-0 bg-primary px-5 py-3 font-bold text-white transition hover:bg-[#7c3aed] disabled:opacity-60";
+const primaryBtn =
+  "cursor-pointer rounded-xl bg-[#a766e8] px-5 py-3 text-[13px] font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
+
+const panelClass =
+  "rounded-[20px] border border-[#39274b] bg-[#1c1229] p-[28px]";
+
+// Menu sidebar organizer
+const menuItems = [
+  { label: "Ringkasan", href: "/organizer/dashboard" },
+  { label: "Manajemen Event", href: "/organizer/events" },
+  { label: "Manajemen Petugas", href: "/organizer/staff" },
+  { label: "Scan Tiket", href: "/organizer/checkin" },
+];
 
 export default function StaffManagementPage() {
   const router = useRouter();
+  const pathname = usePathname();
 
   const [organizer, setOrganizer] = useState(null);
   const [myEvents, setMyEvents] = useState([]);
@@ -112,6 +124,11 @@ export default function StaffManagementPage() {
     initPage();
   }, [router]);
 
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.replace("/login");
+  };
+
   const handleAddStaff = async (e) => {
     e.preventDefault();
     setMessage("");
@@ -135,7 +152,7 @@ export default function StaffManagementPage() {
     const normalizedEmail = email.trim().toLowerCase();
 
     try {
-      // Gunakan client sementara tanpa persistSession agar sesi login Organizer tidak tertimpa
+      // Client sementara agar sesi login Organizer saat ini tidak tertimpa
       const tempSupabase = createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -147,19 +164,35 @@ export default function StaffManagementPage() {
         }
       );
 
-      // 1. Buat akun autentikasi petugas di Supabase Auth
+      // 1. Daftarkan akun petugas ke Supabase Auth
       const { data: signUpData, error: signUpError } =
         await tempSupabase.auth.signUp({
           email: normalizedEmail,
           password,
+          options: {
+            data: {
+              name: name.trim(),
+              role: "checkin",
+            },
+          },
         });
 
       if (signUpError) {
         if (signUpError.message.toLowerCase().includes("already registered")) {
-          setMessage("Email sudah digunakan.");
+          setMessage("Email sudah digunakan oleh akun lain.");
         } else {
-          setMessage(signUpError.message);
+          setMessage("Gagal mendaftarkan akun: " + signUpError.message);
         }
+        return;
+      }
+
+      // Cek jika email ternyata sudah terdaftar sebelumnya (identities kosong)
+      if (
+        signUpData?.user &&
+        Array.isArray(signUpData.user.identities) &&
+        signUpData.user.identities.length === 0
+      ) {
+        setMessage("Email sudah terdaftar. Gunakan email lain untuk petugas baru.");
         return;
       }
 
@@ -169,20 +202,29 @@ export default function StaffManagementPage() {
         return;
       }
 
-      // 2. Simpan profil petugas ke tabel 'profiles'
-      const { error: profileError } = await supabase.from("profiles").insert([
-        {
-          id: newUserId,
-          name: name.trim(),
-          email: normalizedEmail,
-          role: "checkin",
-          status: "active",
-          organizer_id: organizer.id,
-        },
-      ]);
+      // 2. Simpan/perbarui profil petugas di tabel 'profiles'
+      const { error: profileError } = await supabase.from("profiles").upsert(
+        [
+          {
+            id: newUserId,
+            name: name.trim(),
+            email: normalizedEmail,
+            role: "checkin",
+            status: "active",
+            organizer_id: organizer.id,
+          },
+        ],
+        { onConflict: "id" }
+      );
 
       if (profileError) {
-        setMessage("Gagal menyimpan profil petugas: " + profileError.message);
+        if (profileError.message.includes("profiles_id_fkey")) {
+          setMessage(
+            "Gagal menyimpan profil: Pastikan opsi 'Confirm Email' di Supabase Auth sudah dimatikan agar akun petugas langsung aktif."
+          );
+        } else {
+          setMessage("Gagal menyimpan profil petugas: " + profileError.message);
+        }
         return;
       }
 
@@ -249,138 +291,288 @@ export default function StaffManagementPage() {
 
   if (loading) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#100b1c] text-white">
-        Memuat Manajemen Petugas...
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#10091b] text-white">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-[#a766e8] border-t-transparent" />
+        <p className="mt-4 text-sm text-[#d9c7f2]">Memuat Manajemen Petugas...</p>
       </div>
     );
   }
 
+  const organizerName = organizer?.organization || organizer?.name || "Organizer";
+  const eventTitleMap = Object.fromEntries(myEvents.map((ev) => [ev.id, ev.title]));
+  const isError =
+    message.startsWith("Gagal") ||
+    message.startsWith("Semua") ||
+    message.startsWith("Password") ||
+    message.startsWith("Pilih") ||
+    message.startsWith("Email") ||
+    message.startsWith("Terjadi") ||
+    message.startsWith("Akun dibuat, namun");
+
   return (
-    <main className="min-h-screen bg-[#100b1c] px-[6%] py-10 text-white">
-      <Link
-        href="/organizer/dashboard"
-        className="text-sm text-primary-light hover:text-white"
-      >
-        ← Kembali ke Dashboard
-      </Link>
+    <div className="flex min-h-screen bg-[#10091b] text-white">
+      {/* SIDEBAR */}
+      <aside className="sticky top-0 hidden h-screen w-[270px] shrink-0 flex-col border-r border-[#2a1c3d] bg-[#150d22] lg:flex">
+        <div className="px-7 pt-8 pb-7">
+          <h1 className="font-heading text-[28px] font-bold tracking-[3px] text-[#bd83ff]">
+            ENCORE
+          </h1>
+          <p className="mt-1 text-sm text-[#d9c7f2]">Organizer</p>
+        </div>
 
-      <h1 className="mt-[25px] font-heading text-3xl font-bold">
-        Manajemen Petugas
-      </h1>
+        <nav className="flex-1 space-y-1.5 px-4">
+          {menuItems.map((item) => {
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`block rounded-xl px-5 py-3.5 text-[15px] transition ${
+                  active
+                    ? "border-l-2 border-[#bd83ff] bg-[#2a1b40] font-semibold text-white"
+                    : "text-[#d9c7f2] hover:bg-white/5"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
 
-      <p className="mt-2 text-[#aaa]">
-        Kelola petugas check-in untuk event kamu.
-      </p>
-
-      <section className="mt-[30px] rounded-[14px] bg-surface-light p-[25px]">
-        <h2 className="font-heading text-xl font-bold">Tambah Petugas Baru</h2>
-
-        <form onSubmit={handleAddStaff}>
-          <div className="mt-5">
-            <label className="text-sm font-medium">Nama Petugas</label>
-            <input
-              className={inputClass}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Nama lengkap"
-            />
-          </div>
-
-          <div className="mt-[15px]">
-            <label className="text-sm font-medium">Email</label>
-            <input
-              className={inputClass}
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="petugas@email.com"
-            />
-          </div>
-
-          <div className="mt-[15px]">
-            <label className="text-sm font-medium">Password</label>
-            <input
-              className={inputClass}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimal 6 karakter"
-            />
-          </div>
-
-          <h3 className="mt-[25px] font-heading text-base font-bold">
-            Pilih Event Petugas
-          </h3>
-
-          <div className="mt-3">
-            {myEvents.length === 0 ? (
-              <p className="text-sm text-[#aaa]">
-                Kamu belum memiliki event. Buat event terlebih dahulu di menu
-                Manajemen Event.
-              </p>
-            ) : (
-              myEvents.map((event) => (
-                <label
-                  key={event.id}
-                  className="mb-3 flex cursor-pointer items-center gap-2.5 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    checked={eventIds.includes(event.id)}
-                    onChange={() => toggleEvent(event.id)}
-                    className="accent-primary"
-                  />
-                  {event.title}
-                </label>
-              ))
-            )}
-          </div>
-
-          {message && (
-            <p className="mt-[15px] text-sm text-[#c4a3ff]">{message}</p>
-          )}
-
-          <button type="submit" disabled={submitting} className={buttonClass}>
-            {submitting ? "Menyimpan..." : "+ Tambahkan Petugas"}
+        <div className="border-t border-[#2a1c3d] p-4">
+          <button
+            onClick={handleLogout}
+            className="w-full rounded-xl border border-[#49316d] bg-[#281b39] py-3 text-sm font-semibold transition hover:border-[#a766e8]"
+          >
+            Keluar
           </button>
-        </form>
-      </section>
+        </div>
+      </aside>
 
-      <section className="mt-[35px]">
-        <h2 className="font-heading text-xl font-bold">
-          Daftar Petugas ({staff.length})
-        </h2>
+      {/* KONTEN UTAMA */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* HERO UNGU */}
+        <section className="bg-[#2c1a4a] px-10 pt-12 pb-28 max-[700px]:px-5">
+          <div className="flex flex-wrap items-start justify-between gap-5">
+            <div>
+              <h2 className="font-heading text-[38px] font-bold leading-tight">
+                Manajemen Petugas
+              </h2>
+              <p className="mt-3 text-lg text-[#e4d4fb]">
+                Kelola petugas check-in untuk event {organizerName}.
+              </p>
+            </div>
 
-        {staff.length === 0 ? (
-          <p className="mt-[15px] text-[#aaa]">
-            Belum ada petugas yang ditambahkan.
-          </p>
-        ) : (
-          staff.map((user) => (
-            <article
-              key={user.id}
-              className="mt-[15px] rounded-xl bg-surface-light p-5"
+            <Link
+              href="/organizer/dashboard"
+              className="rounded-xl border border-[#bd83ff]/60 px-6 py-3.5 text-sm font-bold transition hover:bg-white/10"
             >
-              <h3 className="font-heading text-lg font-bold">{user.name}</h3>
-              <p className="text-sm text-[#aaa]">{user.email}</p>
-              <p className="mt-2 text-sm">
-                Event ditugaskan: {user.eventIds.length}
-              </p>
-              <p className="text-sm">
-                Status: {user.status === "active" ? "Aktif" : "Nonaktif"}
-              </p>
+              Kembali ke Dashboard
+            </Link>
+          </div>
+        </section>
+
+        <main className="-mt-16 flex-1 px-10 pb-12 max-[700px]:px-5">
+          {/* Menu cepat untuk layar kecil */}
+          <div className="mb-5 flex flex-wrap gap-2 lg:hidden">
+            {menuItems.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="rounded-[10px] border border-[#49316d] bg-[#281b39] px-4 py-2.5 text-[13px] font-bold"
+              >
+                {item.label}
+              </Link>
+            ))}
+          </div>
+
+          {/* FORM TAMBAH PETUGAS */}
+          <section className={panelClass}>
+            <h2 className="font-heading text-2xl font-bold">
+              Tambah Petugas Baru
+            </h2>
+            <p className="mt-1 mb-2 text-[#b9a9d0]">
+              Buat akun petugas dan tentukan event yang boleh mereka scan.
+            </p>
+
+            <form onSubmit={handleAddStaff}>
+              <div className="mt-5 grid grid-cols-3 gap-5 max-[1000px]:grid-cols-1">
+                <div>
+                  <label className="text-sm font-medium text-[#d9c7f2]">
+                    Nama Petugas
+                  </label>
+                  <input
+                    className={inputClass}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Nama lengkap"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-[#d9c7f2]">
+                    Email
+                  </label>
+                  <input
+                    className={inputClass}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="petugas@email.com"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-[#d9c7f2]">
+                    Password
+                  </label>
+                  <input
+                    className={inputClass}
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                  />
+                </div>
+              </div>
+
+              <h3 className="mt-7 font-heading text-base font-bold">
+                Pilih Event Petugas
+              </h3>
+
+              <div className="mt-3">
+                {myEvents.length === 0 ? (
+                  <p className="text-sm text-[#b9a9d0]">
+                    Kamu belum memiliki event. Buat event terlebih dahulu di
+                    menu Manajemen Event.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-3">
+                    {myEvents.map((event) => {
+                      const checked = eventIds.includes(event.id);
+                      return (
+                        <label
+                          key={event.id}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm transition ${
+                            checked
+                              ? "border-[#a766e8] bg-[#2a1b40]"
+                              : "border-[#39274b] bg-[#160e21] hover:border-[#6b4a99]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleEvent(event.id)}
+                            className="accent-[#a766e8]"
+                          />
+                          {event.title}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {message && (
+                <p
+                  className={`mt-5 text-sm ${
+                    isError ? "text-[#ffc76a]" : "text-[#65e5a4]"
+                  }`}
+                >
+                  {message}
+                </p>
+              )}
 
               <button
-                type="button"
-                className={buttonClass}
-                onClick={() => toggleStatus(user)}
+                type="submit"
+                disabled={submitting}
+                className={`${primaryBtn} mt-6`}
               >
-                {user.status === "active" ? "Nonaktifkan" : "Aktifkan"}
+                {submitting ? "Menyimpan..." : "+ Tambahkan Petugas"}
               </button>
-            </article>
-          ))
-        )}
-      </section>
-    </main>
+            </form>
+          </section>
+
+          {/* DAFTAR PETUGAS */}
+          <section className={`${panelClass} mt-8`}>
+            <h2 className="font-heading text-2xl font-bold">
+              Daftar Petugas ({staff.length})
+            </h2>
+            <p className="mt-1 mb-6 text-[#b9a9d0]">
+              Petugas yang nonaktif tidak bisa masuk untuk scan tiket.
+            </p>
+
+            {staff.length === 0 ? (
+              <div className="rounded-[10px] bg-[#160e21] p-[35px] text-center text-[#b9a9d0]">
+                Belum ada petugas yang ditambahkan.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-5 max-[1100px]:grid-cols-1">
+                {staff.map((user) => {
+                  const active = user.status === "active";
+                  return (
+                    <article
+                      key={user.id}
+                      className="rounded-2xl border border-[#39274b] bg-[#160e21] p-5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="truncate font-heading text-lg font-bold">
+                            {user.name}
+                          </h3>
+                          <p className="truncate text-sm text-[#b9a9d0]">
+                            {user.email}
+                          </p>
+                        </div>
+
+                        <span
+                          className={`shrink-0 rounded-[20px] px-2.5 py-1.5 text-[11px] whitespace-nowrap ${
+                            active
+                              ? "bg-[#183d30] text-[#65e5a4]"
+                              : "bg-[#49351d] text-[#ffc76a]"
+                          }`}
+                        >
+                          {active ? "Aktif" : "Nonaktif"}
+                        </span>
+                      </div>
+
+                      <p className="mt-4 text-xs text-[#bd83ff]">
+                        Event ditugaskan ({user.eventIds.length})
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {user.eventIds.length === 0 ? (
+                          <span className="text-sm text-[#b9a9d0]">-</span>
+                        ) : (
+                          user.eventIds.map((id) => (
+                            <span
+                              key={id}
+                              className="rounded-lg bg-[#2a1b40] px-2.5 py-1 text-xs text-[#eee5fa]"
+                            >
+                              {eventTitleMap[id] || "Event"}
+                            </span>
+                          ))
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleStatus(user)}
+                        className={`mt-5 cursor-pointer rounded-xl border px-4 py-2.5 text-[13px] font-bold transition ${
+                          active
+                            ? "border-[#49316d] bg-[#281b39] hover:border-[#a766e8]"
+                            : "border-transparent bg-[#a766e8] hover:brightness-110"
+                        }`}
+                      >
+                        {active ? "Nonaktifkan" : "Aktifkan"}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
+    </div>
   );
 }

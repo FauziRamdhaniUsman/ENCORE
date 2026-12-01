@@ -17,7 +17,8 @@ const primaryBtn =
 
 const panel =
   "rounded-2xl border border-border bg-surface p-[30px] max-[700px]:p-[22px]";
-const panelTitle = "mb-2 font-heading text-[27px] font-bold max-[700px]:text-[24px]";
+const panelTitle =
+  "mb-2 font-heading text-[27px] font-bold max-[700px]:text-[24px]";
 const muted = "text-[15px] leading-[1.8] text-[#c4bbd6]";
 const demoNote = "mt-[18px] text-[13px] leading-[1.7] text-[#a79ebb]";
 
@@ -167,7 +168,9 @@ function ConcertDetailContent({ params }) {
           return;
         }
 
-        const { text: formattedDate } = formatEventDate(ev.event_date);
+        const { text: formattedDate, iso: dateISO } = formatEventDate(
+          ev.event_date
+        );
 
         const mappedTickets = Array.isArray(ev.ticket_types)
           ? [...ev.ticket_types]
@@ -194,12 +197,22 @@ function ConcertDetailContent({ params }) {
               }))
           : [];
 
+        const firstAvailableIdx = mappedTickets.findIndex(
+          (t) => t.quota === null || t.quota === undefined || t.quota > 0
+        );
+        if (firstAvailableIdx >= 0) {
+          setSelectedTicket(firstAvailableIdx);
+        }
+
         setConcert({
           id: ev.id,
           title: ev.title,
           subtitle: ev.subtitle || ev.artist || "",
           artist: ev.artist || "ENCORE Artist",
+          status: (ev.status || "active").toLowerCase(),
           date: formattedDate,
+          dateISO:
+            dateISO || (ev.event_date ? String(ev.event_date).slice(0, 10) : ""),
           location: ev.location || ev.city || ev.venue || "Indonesia",
           venue: ev.venue || "",
           description: ev.description || "",
@@ -276,8 +289,26 @@ function ConcertDetailContent({ params }) {
     ticket.quota !== null && ticket.quota !== undefined;
   const isSoldOut = (ticket) => hasQuota(ticket) && ticket.quota <= 0;
 
+  // Cek apakah tanggal konser sudah lewat (WIB / Asia/Jakarta)
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  const todayISO = `${values.year}-${values.month}-${values.day}`;
+
+  const isDatePassed = Boolean(concert.dateISO && concert.dateISO < todayISO);
+  const isClosedStatus = ["cancelled", "finished", "selesai", "dibatalkan"].includes(
+    concert.status
+  );
+  const isFinished = isDatePassed || isClosedStatus;
+
   const activeTicket = tickets[selectedTicket] ?? tickets[0];
   const activeSoldOut = isSoldOut(activeTicket);
+  const cannotBook = activeSoldOut || isFinished;
+
   const maxQuantity = hasQuota(activeTicket)
     ? Math.max(1, Math.min(4, activeTicket.quota))
     : 4;
@@ -312,7 +343,7 @@ function ConcertDetailContent({ params }) {
     : "";
 
   const handleContinueBooking = () => {
-    if (activeSoldOut) return;
+    if (cannotBook) return;
 
     const query = new URLSearchParams({
       concertId: String(concert.id),
@@ -359,7 +390,9 @@ function ConcertDetailContent({ params }) {
             <img
               src={concert.image || "/images/default-concert.jpg"}
               alt={`Poster ${concert.title}`}
-              className="size-full object-cover"
+              className={`size-full object-cover ${
+                isFinished ? "grayscale-[40%] opacity-80" : ""
+              }`}
             />
           </div>
 
@@ -391,9 +424,17 @@ function ConcertDetailContent({ params }) {
             </div>
 
             <div className="mt-8 flex flex-wrap items-center gap-4 max-[700px]:justify-center">
-              <a href="#select-tickets" className={primaryBtn}>
-                Pilih Tiket
-              </a>
+              {isFinished ? (
+                <span className="inline-flex cursor-not-allowed items-center justify-center rounded-[10px] border border-border bg-surface-light px-[24px] py-3.5 text-[15px] font-bold text-[#91889f]">
+                  {concert.status === "cancelled" || concert.status === "dibatalkan"
+                    ? "Konser Dibatalkan"
+                    : "Konser Sudah Selesai"}
+                </span>
+              ) : (
+                <a href="#select-tickets" className={primaryBtn}>
+                  Pilih Tiket
+                </a>
+              )}
 
               <div className="text-left">
                 <small className="block text-xs text-[#b9aed0]">
@@ -520,7 +561,7 @@ function ConcertDetailContent({ params }) {
               </div>
 
               <p className={demoNote}>
-                * Denah merupakan ilustrasi area kategori tiket. Tata letak
+                - Denah merupakan ilustrasi area kategori tiket. Tata letak
                 aktual mengikuti penyelenggara.
               </p>
             </section>
@@ -532,16 +573,18 @@ function ConcertDetailContent({ params }) {
             <h2 className={panelTitle}>Pilih Kategori Tiket</h2>
 
             <p className={muted}>
-              Pilih kategori tiket sesuai pengalaman konser yang kamu inginkan.
+              {isFinished
+                ? "Konser ini telah selesai dilaksanakan. Pemesanan tiket sudah ditutup."
+                : "Pilih kategori tiket sesuai pengalaman konser yang kamu inginkan."}
             </p>
 
             <div className="mt-7 flex flex-col gap-[13px]">
               {tickets.map((ticket, index) => {
                 const isSelected = selectedTicket === index;
                 const vip = Boolean(ticket.isVip);
-                const soldOut = isSoldOut(ticket);
-                const lowStock =
-                  hasQuota(ticket) && ticket.quota > 0 && ticket.quota <= 20;
+                const soldOut = isSoldOut(ticket) || isFinished;
+                const availableStock =
+                  !isFinished && hasQuota(ticket) && ticket.quota > 0;
 
                 return (
                   <div
@@ -586,14 +629,26 @@ function ConcertDetailContent({ params }) {
                           {ticket.description}
                         </small>
 
-                        {soldOut && (
-                          <span className="rounded-md bg-[#f43f5e22] px-2.5 py-1 text-xs font-bold text-[#fda4af]">
-                            Sold out
+                        {isFinished ? (
+                          <span className="rounded-md bg-[#91889f22] px-2.5 py-1 text-xs font-bold text-[#91889f]">
+                            Ditutup
                           </span>
+                        ) : (
+                          isSoldOut(ticket) && (
+                            <span className="rounded-md bg-[#f43f5e22] px-2.5 py-1 text-xs font-bold text-[#fda4af]">
+                              Sold out
+                            </span>
+                          )
                         )}
 
-                        {lowStock && (
-                          <span className="rounded-md bg-[#fbbf2422] px-2.5 py-1 text-xs font-bold text-[#fcd34d]">
+                        {availableStock && (
+                          <span
+                            className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                              ticket.quota <= 5
+                                ? "bg-[#fbbf2422] text-[#fcd34d]"
+                                : "bg-[#8b5cf622] text-[#d8c4ff]"
+                            }`}
+                          >
                             Tersisa {ticket.quota} tiket
                           </span>
                         )}
@@ -612,14 +667,14 @@ function ConcertDetailContent({ params }) {
 
                         <span
                           className={`grid size-6 place-items-center rounded-full border-2 ${
-                            isSelected
+                            isSelected && !isFinished
                               ? vip
                                 ? "border-[#f2ce89]"
                                 : "border-primary-light"
                               : "border-[#5b4a78]"
                           }`}
                         >
-                          {isSelected && (
+                          {isSelected && !isFinished && (
                             <span
                               className={`size-2.5 rounded-full ${
                                 vip ? "bg-[#f2ce89]" : "bg-primary-light"
@@ -662,7 +717,7 @@ function ConcertDetailContent({ params }) {
             </div>
 
             <p className={demoNote}>
-              * Harga tiket belum termasuk pajak dan biaya tambahan.
+              - Harga tiket belum termasuk pajak dan biaya tambahan.
             </p>
           </section>
 
@@ -728,7 +783,7 @@ function ConcertDetailContent({ params }) {
                   </div>
 
                   <p className="px-[25px] pb-[23px] text-xs leading-[1.8] text-[#a79ebb] max-[700px]:px-[17px] max-[700px]:pb-5">
-                    * Lokasi dicari berdasarkan nama venue. Periksa kembali
+                    - Lokasi dicari berdasarkan nama venue. Periksa kembali
                     pintu masuk dan titik kedatangan sesuai informasi
                     penyelenggara.
                   </p>
@@ -798,7 +853,7 @@ function ConcertDetailContent({ params }) {
             <div className="flex items-center gap-[17px]">
               <button
                 type="button"
-                disabled={quantity <= 1}
+                disabled={cannotBook || quantity <= 1}
                 onClick={() => setQuantity((prev) => Math.max(1, prev - 1))}
                 aria-label="Kurangi jumlah"
                 className={qtyBtn}
@@ -810,7 +865,7 @@ function ConcertDetailContent({ params }) {
 
               <button
                 type="button"
-                disabled={quantity >= maxQuantity}
+                disabled={cannotBook || quantity >= maxQuantity}
                 onClick={() =>
                   setQuantity((prev) => Math.min(maxQuantity, prev + 1))
                 }
@@ -835,40 +890,19 @@ function ConcertDetailContent({ params }) {
 
           <button
             type="button"
-            disabled={activeSoldOut}
+            disabled={cannotBook}
             className={`${primaryBtn} w-full`}
             onClick={handleContinueBooking}
           >
-            {activeSoldOut ? "Tiket Habis" : "Lanjutkan Pemesanan"}
+            {isFinished
+              ? concert.status === "cancelled" || concert.status === "dibatalkan"
+                ? "Konser Dibatalkan"
+                : "Konser Sudah Selesai"
+              : activeSoldOut
+                ? "Tiket Habis"
+                : "Lanjut ke Pembayaran"}
           </button>
-
-          <p className="mt-[15px] flex items-center justify-center gap-1.5 text-center text-xs text-[#a79ebb]">
-            <Icon name="lock" className="size-3.5" />
-            Pemesanan resmi ENCORE
-          </p>
         </aside>
-      </div>
-
-      {/* BAR HARGA (HP / TABLET) */}
-
-      <div className="fixed inset-x-0 bottom-0 z-40 hidden items-center justify-between gap-4 border-t border-[#49316d] bg-[#110c20f2] px-[5%] py-3 backdrop-blur-md max-[900px]:flex">
-        <div className="min-w-0">
-          <small className="block truncate text-xs text-[#b9aed0]">
-            {activeTicket.name} × {quantity}
-          </small>
-          <strong className="text-[19px] font-bold text-[#d7c4ff]">
-            {formatPrice(subtotal)}
-          </strong>
-        </div>
-
-        <button
-          type="button"
-          disabled={activeSoldOut}
-          onClick={handleContinueBooking}
-          className={`${primaryBtn} shrink-0 px-5 py-3 text-sm`}
-        >
-          {activeSoldOut ? "Tiket Habis" : "Lanjutkan"}
-        </button>
       </div>
     </main>
   );

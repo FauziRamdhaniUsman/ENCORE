@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -7,11 +6,10 @@ import BuyerAccountLayout from "../../../components/buyer-account-layout";
 const formGroup =
   "grid grid-cols-[190px_minmax(0,1fr)] items-center gap-[20px] max-[650px]:grid-cols-1 max-[650px]:gap-[9px]";
 
-const formLabel =
-  "text-sm font-semibold text-[#eee6f8]";
+const formLabel = "text-sm font-semibold text-[#eee6f8]";
 
 const formInput =
-  "box-border min-h-[49px] w-full rounded-[11px] border border-[#40324f] bg-[#0e0a16] px-[15px] text-sm text-white outline-none transition placeholder:text-[#897a9d] focus:border-[#a36aff] disabled:bg-[#21192c] disabled:text-[#9688a7]";
+  "box-border min-h-[49px] w-full rounded-[12px] border border-white/10 bg-white/[0.04] px-[15px] text-sm text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md outline-none transition placeholder:text-[#897a9d] focus:border-[#a78bfa]/60 focus:bg-white/[0.07] disabled:border-white/5 disabled:bg-white/[0.02] disabled:text-[#9688a7]";
 
 export default function BuyerProfilePage() {
   const [user, setUser] = useState(null);
@@ -37,9 +35,9 @@ export default function BuyerProfilePage() {
         setPhone(savedUser.phone || "");
         setAvatar(
           savedUser.avatar ||
-          savedUser.avatar_url ||
-          savedUser.profileImage ||
-          ""
+            savedUser.avatar_url ||
+            savedUser.profileImage ||
+            ""
         );
       }
     } catch (error) {
@@ -117,16 +115,9 @@ export default function BuyerProfilePage() {
         avatar: avatar,
       };
 
-      // SIMPAN AKUN YANG SEDANG LOGIN
-      localStorage.setItem(
-        "encoreCurrentUser",
-        JSON.stringify(updatedUser)
-      );
+      localStorage.setItem("encoreCurrentUser", JSON.stringify(updatedUser));
 
-      // PERBARUI DATA PENGGUNA
-      const users = JSON.parse(
-        localStorage.getItem("encoreUsers") || "[]"
-      );
+      const users = JSON.parse(localStorage.getItem("encoreUsers") || "[]");
 
       const updatedUsers = users.map((item) =>
         item.id === user.id || item.email === user.email
@@ -139,27 +130,15 @@ export default function BuyerProfilePage() {
           : item
       );
 
-      localStorage.setItem(
-        "encoreUsers",
-        JSON.stringify(updatedUsers)
-      );
+      localStorage.setItem("encoreUsers", JSON.stringify(updatedUsers));
 
-      // PERBARUI STATE PROFIL
       setUser(updatedUser);
 
-      // SINKRONISASI NAVBAR
-      window.dispatchEvent(
-        new Event("encoreUserUpdated")
-      );
-
-      // SINKRONISASI KOMPONEN AKUN
-      window.dispatchEvent(
-        new Event("encore-profile-updated")
-      );
+      window.dispatchEvent(new Event("encoreUserUpdated"));
+      window.dispatchEvent(new Event("encore-profile-updated"));
 
       setIsError(false);
       setMessage("Profil berhasil disimpan!");
-
     } catch (error) {
       console.error("Gagal menyimpan profil:", error);
 
@@ -176,11 +155,9 @@ export default function BuyerProfilePage() {
 
   return (
     <BuyerAccountLayout>
-
       {/* HEADER PROFIL */}
       <div className="mb-[38px]">
-
-        <span className="text-[11px] font-extrabold tracking-[2px] text-[#b58aff]">
+        <span className="text-[11px] font-extrabold tracking-[2px] text-[#c4b5fd]">
           AKUN ENCORE
         </span>
 
@@ -188,28 +165,18 @@ export default function BuyerProfilePage() {
           Profil
         </h1>
 
-        <p className="text-sm text-[#b9abc9]">
+        <p className="text-sm text-[#c4bbd6]">
           Kelola informasi pribadi akun ENCORE kamu.
         </p>
-
       </div>
 
-      <form
-        className="flex flex-col gap-[25px]"
-        onSubmit={handleSave}
-      >
-
+      <form className="flex flex-col gap-[25px]" onSubmit={handleSave}>
         {/* FOTO PROFIL */}
-        <div className="grid grid-cols-[190px_minmax(0,1fr)] items-center gap-5 border-b border-[#382b49] pb-[30px] max-[650px]:grid-cols-1">
-
-          <label className={formLabel}>
-            Gambar Profil
-          </label>
+        <div className="grid grid-cols-[190px_minmax(0,1fr)] items-center gap-5 border-b border-white/10 pb-[30px] max-[650px]:grid-cols-1">
+          <label className={formLabel}>Gambar Profil</label>
 
           <div className="flex flex-wrap items-center gap-7">
-
-            <div className="grid size-[78px] shrink-0 place-items-center overflow-hidden rounded-full bg-[linear-gradient(135deg,#a66aff,#6334a0)] text-[27px] font-extrabold text-white">
-
+            <div className="grid size-[78px] shrink-0 place-items-center overflow-hidden rounded-full border border-white/20 bg-[linear-gradient(135deg,#a66aff,#6334a0)] text-[27px] font-extrabold text-white shadow-[0_8px_24px_rgba(139,92,246,0.35)]">
               {avatar ? (
                 <img
                   src={avatar}
@@ -219,21 +186,17 @@ export default function BuyerProfilePage() {
               ) : (
                 initial
               )}
-
             </div>
 
-            <label className="inline-flex min-h-[47px] cursor-pointer items-center gap-2 rounded-full border border-[#49345f] bg-[#171020] px-[19px] text-sm font-semibold text-[#e5d5fa] transition hover:border-[#a766e8] hover:bg-[#302044]">
-
+            <label className="inline-flex min-h-[47px] cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-[19px] text-sm font-semibold text-[#e5d5fa] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-md transition hover:border-[#a78bfa]/60 hover:bg-white/[0.12]">
               <span>▧</span>
               Ganti Foto
-
               <input
                 type="file"
                 accept="image/*"
                 onChange={handleAvatarChange}
                 className="hidden"
               />
-
             </label>
 
             {avatar && (
@@ -245,17 +208,12 @@ export default function BuyerProfilePage() {
                 Hapus Foto
               </button>
             )}
-
           </div>
-
         </div>
 
         {/* NAMA LENGKAP */}
         <div className={formGroup}>
-
-          <label className={formLabel}>
-            Nama Lengkap
-          </label>
+          <label className={formLabel}>Nama Lengkap</label>
 
           <input
             type="text"
@@ -265,15 +223,11 @@ export default function BuyerProfilePage() {
             required
             className={formInput}
           />
-
         </div>
 
         {/* EMAIL */}
         <div className={formGroup}>
-
-          <label className={formLabel}>
-            Email
-          </label>
+          <label className={formLabel}>Email</label>
 
           <input
             type="email"
@@ -281,15 +235,11 @@ export default function BuyerProfilePage() {
             disabled
             className={formInput}
           />
-
         </div>
 
         {/* NOMOR TELEPON */}
         <div className={formGroup}>
-
-          <label className={formLabel}>
-            Nomor Telepon
-          </label>
+          <label className={formLabel}>Nomor Telepon</label>
 
           <input
             type="tel"
@@ -298,16 +248,15 @@ export default function BuyerProfilePage() {
             placeholder="Masukkan nomor telepon"
             className={formInput}
           />
-
         </div>
 
         {/* PESAN BERHASIL / ERROR */}
         {message && (
           <div
-            className={`rounded-[10px] p-3 text-[13px] ${
+            className={`rounded-[12px] border p-3.5 text-[13px] backdrop-blur-md ${
               isError
-                ? "bg-[#48232b] text-[#ff9a9a]"
-                : "bg-[#183d30] text-[#8be3a8]"
+                ? "border-rose-400/30 bg-rose-500/15 text-[#ffb4c2]"
+                : "border-emerald-400/30 bg-emerald-500/15 text-[#9ef0b8]"
             }`}
           >
             {message}
@@ -315,22 +264,16 @@ export default function BuyerProfilePage() {
         )}
 
         {/* TOMBOL SIMPAN */}
-        <div className="mt-[15px] flex justify-end border-t border-[#382b49] pt-[30px]">
-
+        <div className="mt-[15px] flex justify-end border-t border-white/10 pt-[30px]">
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[49px] cursor-pointer rounded-[11px] border-0 bg-[#8050d5] px-[23px] text-sm font-bold text-white transition hover:bg-[#9665e9] disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-[49px] cursor-pointer rounded-[12px] border border-[#c4b5fd]/40 bg-[linear-gradient(135deg,rgba(139,92,246,0.85),rgba(109,40,217,0.75))] px-[25px] text-sm font-bold text-white shadow-[0_8px_25px_rgba(139,92,246,0.35),inset_0_1px_0_rgba(255,255,255,0.25)] backdrop-blur-md transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {saving
-              ? "Menyimpan..."
-              : "Simpan Perubahan"}
+            {saving ? "Menyimpan..." : "Simpan Perubahan"}
           </button>
-
         </div>
-
       </form>
-
     </BuyerAccountLayout>
   );
 }

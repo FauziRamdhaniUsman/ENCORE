@@ -48,7 +48,13 @@ export default function BuyerDashboardPage() {
           .eq("payment_status", "paid")
           .order("created_at", { ascending: false });
 
-        if (ordersError || !ordersData || ordersData.length === 0) {
+        if (ordersError) {
+          console.error("Gagal memuat orders:", ordersError);
+          setTickets([]);
+          return;
+        }
+
+        if (!ordersData || ordersData.length === 0) {
           setTickets([]);
           return;
         }
@@ -58,27 +64,10 @@ export default function BuyerDashboardPage() {
           ordersData.map((o) => [o.id, o])
         );
 
-        // 3. Ambil seluruh e-ticket milik buyer beserta detail event & kategori tiket
+        // 3. Ambil seluruh e-ticket milik buyer tanpa nested join agar tidak gagal RLS/FK
         const { data: ticketsData, error: ticketsError } = await supabase
           .from("tickets")
-          .select(
-            `
-            *,
-            events (
-              id,
-              title,
-              artist,
-              event_date,
-              location,
-              venue,
-              image_url
-            ),
-            ticket_types (
-              name,
-              price
-            )
-          `
-          )
+          .select("*")
           .in("order_id", orderIds)
           .order("created_at", { ascending: false });
 
@@ -88,8 +77,46 @@ export default function BuyerDashboardPage() {
           return;
         }
 
-        const enriched = (ticketsData || []).map((t) => ({
+        const rawTickets = ticketsData || [];
+        if (rawTickets.length === 0) {
+          setTickets([]);
+          return;
+        }
+
+        // 4. Ambil detail event & kategori tiket secara terpisah lalu gabungkan
+        const eventIds = [
+          ...new Set(rawTickets.map((t) => t.event_id).filter(Boolean)),
+        ];
+        const ticketTypeIds = [
+          ...new Set(rawTickets.map((t) => t.ticket_type_id).filter(Boolean)),
+        ];
+
+        const [eventsRes, typesRes] = await Promise.all([
+          eventIds.length > 0
+            ? supabase
+                .from("events")
+                .select("id, title, artist, event_date, location, venue, image_url")
+                .in("id", eventIds)
+            : Promise.resolve({ data: [] }),
+          ticketTypeIds.length > 0
+            ? supabase
+                .from("ticket_types")
+                .select("id, name, price")
+                .in("id", ticketTypeIds)
+            : Promise.resolve({ data: [] }),
+        ]);
+
+        const eventsMap = Object.fromEntries(
+          (eventsRes.data || []).map((ev) => [ev.id, ev])
+        );
+        const typesMap = Object.fromEntries(
+          (typesRes.data || []).map((tt) => [tt.id, tt])
+        );
+
+        const enriched = rawTickets.map((t) => ({
           ...t,
+          events: eventsMap[t.event_id] || null,
+          ticket_types: typesMap[t.ticket_type_id] || null,
           orderInfo: ordersMap[t.order_id] || null,
         }));
 
@@ -238,7 +265,9 @@ export default function BuyerDashboardPage() {
                         <p>👤 Pemegang: {ticket.holder_name || buyer?.name}</p>
                         <p>
                           💳 Harga:{" "}
-                          {formatPrice(Number(tType.price || 0))}
+                          {formatPrice(
+                            Number(tType.price || ticket.orderInfo?.total || 0)
+                          )}
                         </p>
                       </div>
 
